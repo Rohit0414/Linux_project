@@ -1,0 +1,219 @@
+---
+- name: Provision infra demo baseline
+  hosts: infra_demo
+  become: true
+  gather_facts: true
+
+  vars:
+    infra_allow_non_vm: false
+    infra_operator_user: infraops
+    infra_service_user: infra-demo
+    infra_hostname: infra-demo-vm
+    infra_timezone: UTC
+    infra_disable_password_ssh: false
+    infra_expose_demo_port: false
+    infra_demo_port: "8080"
+
+  pre_tasks:
+    - name: Refuse non-VM targets unless explicitly allowed
+      ansible.builtin.fail:
+        msg: "This playbook is intended for a local VM. Set infra_allow_non_vm=true only for a disposable lab machine."
+      when:
+        - not infra_allow_non_vm | bool
+        - ansible_virtualization_role | default('') != 'guest'
+
+  tasks:
+    - name: Install packages on Debian-like systems
+      ansible.builtin.apt:
+        name:
+          - ca-certificates
+          - curl
+          - iproute2
+          - openssh-server
+          - python3
+          - sudo
+          - ufw
+        update_cache: true
+        cache_valid_time: 3600
+        state: present
+      when: ansible_os_family == "Debian"
+
+    - name: Install packages on Red Hat-like systems
+      ansible.builtin.dnf:
+        name:
+          - ca-certificates
+          - curl
+          - firewalld
+          - iproute
+          - openssh-server
+          - python3
+          - sudo
+        state: present
+        update_cache: true
+      when: ansible_os_family == "RedHat"
+
+    - name: Set hostname
+      ansible.builtin.hostname:
+        name: "{{ infra_hostname }}"
+
+    - name: Set timezone
+      ansible.builtin.command: "timedatectl set-timezone {{ infra_timezone }}"
+      changed_when: false
+
+    - name: Create service group
+      ansible.builtin.group:
+        name: "{{ infra_service_user }}"
+        system: true
+        state: present
+
+    - name: Create service user
+      ansible.builtin.user:
+        name: "{{ infra_service_user }}"
+        group: "{{ infra_service_user }}"
+        home: /var/lib/infra-demo
+        shell: "{{ '/sbin/nologin' if ansible_os_family == 'RedHat' else '/usr/sbin/nologin' }}"
+        system: true
+        create_home: false
+        comment: Infra demo service account
+        state: present
+
+    - name: Create operator user
+      ansible.builtin.user:
+        name: "{{ infra_operator_user }}"
+        shell: /bin/bash
+        groups: "{{ 'wheel' if ansible_os_family == 'RedHat' else 'sudo' }}"
+        append: true
+        create_home: true
+        comment: Infrastructure operator account
+        state: present
+
+    - name: Create managed directories
+      ansible.builtin.file:
+        path: "{{ item.path }}"
+        owner: "{{ item.owner }}"
+        group: "{{ item.group }}"
+        mode: "{{ item.mode }}"
+        state: directory
+      loop:
+        - { path: /opt/infra-demo, owner: root, group: root, mode: "0755" }
+        - { path: /opt/infra-demo/app, owner: root, group: root, mode: "0755" }
+        - { path: /opt/infra-demo/scripts, owner: root, group: root, mode: "0755" }
+        - { path: /etc/infra-demo, owner: root, group: "{{ infra_service_user }}", mode: "0750" }
+        - { path: /var/log/infra-demo, owner: "{{ infra_service_user }}", group: "{{ infra_service_user }}", mode: "0750" }
+        - { path: /var/lib/infra-demo, owner: "{{ infra_service_user }}", group: "{{ infra_service_user }}", mode: "0750" }
+
+    - name: Install application files
+      ansible.builtin.copy:
+        src: "{{ item.src }}"
+        dest: "{{ item.dest }}"
+        owner: "{{ item.owner }}"
+        group: "{{ item.group }}"
+        mode: "{{ item.mode }}"
+      loop:
+        - { src: "../app/infra_demo_server.py", dest: /opt/infra-demo/app/infra_demo_server.py, owner: root, group: root, mode: "0755" }
+        - { src: "../scripts/maintenance.sh", dest: /opt/infra-demo/scripts/maintenance.sh, owner: root, group: root, mode: "0755" }
+        - { src: "../config/infra-demo.env", dest: /etc/infra-demo/infra-demo.env, owner: root, group: "{{ infra_service_user }}", mode: "0640" }
+
+    - name: Install systemd units
+      ansible.builtin.copy:
+        src: "{{ item }}"
+        dest: "/etc/systemd/system/{{ item | basename }}"
+        owner: root
+        group: root
+        mode: "0644"
+      loop:
+        - ../systemd/infra-demo.service
+        - ../systemd/infra-maintenance.service
+        - ../systemd/infra-maintenance.timer
+      notify:
+        - Reload systemd
+        - Restart infra demo
+
+    - name: Install SSH hardening drop-in
+      ansible.builtin.copy:
+        dest: /etc/ssh/sshd_config.d/99-infra-baseline.conf
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          # Managed by linux_project/ansible/playbook.yml
+          PermitRootLogin no
+          PasswordAuthentication {{ 'no' if infra_disable_password_ssh | bool else 'yes' }}
+          KbdInteractiveAuthentication no
+          X11Forwarding no
+          AllowTcpForwarding no
+          MaxAuthTries 3
+          ClientAliveInterval 300
+          ClientAliveCountMax 2
+      notify:
+        - Validate sshd
+        - Restart sshd
+
+    - name: Configure UFW on Debian-like systems
+      ansible.builtin.command: "{{ item }}"
+      changed_when: false
+      loop:
+        - ufw default deny incoming
+        - ufw default allow outgoing
+        - ufw allow 22/tcp
+        - ufw --force enable
+      when: ansible_os_family == "Debian"
+
+    - name: Allow demo port with UFW when explicitly requested
+      ansible.builtin.command: "ufw allow {{ infra_demo_port }}/tcp"
+      changed_when: false
+      when:
+        - ansible_os_family == "Debian"
+        - infra_expose_demo_port | bool
+
+    - name: Configure firewalld on Red Hat-like systems
+      ansible.builtin.command: "{{ item }}"
+      changed_when: false
+      loop:
+        - systemctl enable --now firewalld
+        - firewall-cmd --permanent --add-service=ssh
+        - firewall-cmd --reload
+      when: ansible_os_family == "RedHat"
+
+    - name: Allow demo port with firewalld when explicitly requested
+      ansible.builtin.command: "{{ item }}"
+      changed_when: false
+      loop:
+        - "firewall-cmd --permanent --add-port={{ infra_demo_port }}/tcp"
+        - firewall-cmd --reload
+      when:
+        - ansible_os_family == "RedHat"
+        - infra_expose_demo_port | bool
+
+    - name: Enable infra demo service
+      ansible.builtin.systemd:
+        name: infra-demo.service
+        enabled: true
+        state: started
+        daemon_reload: true
+
+    - name: Enable maintenance timer
+      ansible.builtin.systemd:
+        name: infra-maintenance.timer
+        enabled: true
+        state: started
+        daemon_reload: true
+
+  handlers:
+    - name: Reload systemd
+      ansible.builtin.systemd:
+        daemon_reload: true
+
+    - name: Restart infra demo
+      ansible.builtin.systemd:
+        name: infra-demo.service
+        state: restarted
+
+    - name: Validate sshd
+      ansible.builtin.command: sshd -t
+      changed_when: false
+
+    - name: Restart sshd
+      ansible.builtin.systemd:
+        name: "{{ 'ssh' if ansible_os_family == 'Debian' else 'sshd' }}"
+        state: restarted
