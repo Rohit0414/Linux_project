@@ -66,6 +66,19 @@ check_command() {
   fi
 }
 
+check_provisioning_preflight() {
+  local missing=0
+
+  [[ -f /etc/systemd/system/infra-demo.service ]] || missing=1
+  [[ -f /etc/infra-demo/infra-demo.env ]] || missing=1
+  [[ -d /opt/infra-demo ]] || missing=1
+
+  if (( missing == 1 )); then
+    printf '[INFO] Provisioned install not detected yet. Run: sudo ./scripts/provision.sh\n'
+    printf '[INFO] Then rerun validation: sudo ./scripts/validate.sh\n\n'
+  fi
+}
+
 check_systemd() {
   if systemctl is-enabled --quiet "${SERVICE_NAME}.service"; then
     pass "${SERVICE_NAME}.service is enabled"
@@ -213,7 +226,7 @@ check_permissions() {
 
 check_logs() {
   local journal
-  journal="$(capture_priv journalctl -u "${SERVICE_NAME}.service" --since '30 minutes ago' --no-pager -n 20 2>/dev/null || true)"
+  journal="$(capture_priv journalctl -q -u "${SERVICE_NAME}.service" --since '30 minutes ago' --no-pager -n 20 -o cat 2>/dev/null || true)"
   if [[ -n "$journal" ]]; then
     pass "recent journal logs exist for ${SERVICE_NAME}.service"
   else
@@ -249,6 +262,7 @@ main() {
   printf 'Service: %s\n' "$SERVICE_NAME"
   printf 'Health URL: http://127.0.0.1:%s/health\n\n' "$DEMO_PORT"
 
+  check_provisioning_preflight
   check_command systemctl
   check_command curl
   check_command python3
@@ -270,4 +284,3 @@ main() {
 }
 
 main "$@"
-
