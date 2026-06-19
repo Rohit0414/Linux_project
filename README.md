@@ -20,6 +20,10 @@ Run this inside a disposable local VM only. The provisioning script refuses to
 run unless a VM is detected. For an exceptional lab override, set
 `INFRA_ALLOW_NON_VM=1`, but do not use that on your personal host.
 
+If you accidentally ran provisioning on your personal host, do not use that
+output for submission. Follow [docs/accidental-host-runbook.md](docs/accidental-host-runbook.md)
+to clean up and rerun the project inside a local VM.
+
 The script never formats disks, deletes partitions, or writes outside the
 expected Linux system paths:
 
@@ -226,4 +230,3 @@ and review Bash/systemd patterns. Every submitted command and configuration
 should still be manually reviewed by the candidate before submission. The final
 VM run, screenshots, demo video, and validation output must be generated and
 verified manually in the local VM.
-

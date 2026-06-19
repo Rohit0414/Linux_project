@@ -87,7 +87,7 @@ require_local_vm() {
   fi
 
   case "$product_name" in
-    *VirtualBox*|*VMware*|*KVM*|*QEMU*|*Hyper-V*|*Virtual*|*UTM*)
+    *VirtualBox*|*VMware*|*KVM*|*QEMU*|*Hyper-V*|*UTM*|*Parallels*|*Bochs*)
       log "VM-like DMI product detected: $product_name"
       return
       ;;
