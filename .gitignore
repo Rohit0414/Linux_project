@@ -1,0 +1,11 @@
+.env
+*.retry
+*.swp
+*.tmp
+__pycache__/
+*.py[cod]
+.pytest_cache/
+evidence/logs/
+evidence/screenshots/
+evidence/videos/
+

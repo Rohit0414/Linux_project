@@ -1,0 +1,24 @@
+[Unit]
+Description=Infra Demo maintenance snapshot
+Documentation=file:/opt/infra-demo/README.md
+Wants=infra-demo.service
+After=infra-demo.service
+
+[Service]
+Type=oneshot
+User=infra-demo
+Group=infra-demo
+EnvironmentFile=/etc/infra-demo/infra-demo.env
+ExecStart=/opt/infra-demo/scripts/maintenance.sh
+UMask=0027
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/log/infra-demo /var/lib/infra-demo
+CapabilityBoundingSet=
+LockPersonality=true
+MemoryDenyWriteExecute=true
+RestrictRealtime=true
+SystemCallArchitectures=native
+

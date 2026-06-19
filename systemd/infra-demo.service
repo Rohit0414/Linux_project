@@ -1,0 +1,30 @@
+[Unit]
+Description=Infra Demo HTTP health service
+Documentation=file:/opt/infra-demo/README.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=infra-demo
+Group=infra-demo
+EnvironmentFile=/etc/infra-demo/infra-demo.env
+WorkingDirectory=/opt/infra-demo
+ExecStart=/usr/bin/python3 /opt/infra-demo/app/infra_demo_server.py
+Restart=on-failure
+RestartSec=5s
+UMask=0027
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/log/infra-demo /var/lib/infra-demo
+CapabilityBoundingSet=
+LockPersonality=true
+MemoryDenyWriteExecute=true
+RestrictRealtime=true
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target
+

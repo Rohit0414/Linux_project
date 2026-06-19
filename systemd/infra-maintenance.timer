@@ -1,0 +1,12 @@
+[Unit]
+Description=Run Infra Demo maintenance every hour
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=1h
+Persistent=true
+Unit=infra-maintenance.service
+
+[Install]
+WantedBy=timers.target
+
