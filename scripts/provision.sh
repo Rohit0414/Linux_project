@@ -319,8 +319,10 @@ EOF
   if command -v sshd >/dev/null 2>&1; then
     sshd_bin="$(command -v sshd)"
   fi
+  install -d -o root -g root -m 0755 /run/sshd
   "$sshd_bin" -t
 
+  systemctl enable --now ssh.service >/dev/null 2>&1 || systemctl enable --now sshd.service >/dev/null 2>&1 || true
   systemctl try-restart ssh.service >/dev/null 2>&1 || systemctl try-restart sshd.service >/dev/null 2>&1 || true
 }
 
@@ -408,4 +410,3 @@ main() {
 }
 
 main "$@"
-
